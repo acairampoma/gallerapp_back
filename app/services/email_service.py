@@ -10,8 +10,12 @@ from app.core.config import settings
 import random
 import string
 import smtplib
+import socket
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.utils import formataddr, make_msgid
+from datetime import datetime
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +25,9 @@ class EmailService:
     def __init__(self):
         """Inicializar cliente de email"""
         self.use_smtp = settings.USE_SMTP
+        self.smtp_timeout = 30  # Timeout de 30 segundos
+        self.smtp_retry_attempts = 3  # 3 intentos
+        self.smtp_retry_delay = 2  # 2 segundos entre intentos
         
         if self.use_smtp:
             # Usar SMTP propio
@@ -35,6 +42,7 @@ class EmailService:
                 logger.info(f"🔧 [SMTP] Configurado con servidor: {self.smtp_host}:{self.smtp_port}")
                 logger.info(f"📧 [SMTP] Usuario: {self.smtp_user}")
                 logger.info(f"📧 [SMTP] From Email: {self.from_email}")
+                logger.info(f"⏱️ [SMTP] Timeout: {self.smtp_timeout}s, Reintentos: {self.smtp_retry_attempts}")
                 self.sendgrid = True  # Flag para compatibilidad
                 
             except Exception as e:
@@ -64,6 +72,126 @@ class EmailService:
     def generate_verification_code(self) -> str:
         """Generar código de verificación de 6 dígitos"""
         return ''.join(random.choices(string.digits, k=6))
+    
+    def _is_outlook_email(self, email: str) -> bool:
+        """Detectar si es un correo de Outlook/Hotmail/Live"""
+        outlook_domains = ['outlook.com', 'hotmail.com', 'live.com', 'msn.com']
+        domain = email.split('@')[-1].lower()
+        return domain in outlook_domains
+    
+    def _add_email_headers(self, msg: MIMEMultipart, to_email: str) -> None:
+        """Agregar headers de autenticación y seguridad para mejor deliverability"""
+        # Message-ID único
+        msg['Message-ID'] = make_msgid(domain=self.from_email.split('@')[-1])
+        
+        # Headers de autenticación
+        msg['X-Mailer'] = 'Casta de Gallos v1.0'
+        msg['X-Priority'] = '1'  # Alta prioridad
+        msg['Importance'] = 'high'
+        
+        # Reply-To
+        msg['Reply-To'] = self.from_email
+        
+        # List-Unsubscribe (requerido por Outlook)
+        msg['List-Unsubscribe'] = f'<mailto:{self.from_email}?subject=unsubscribe>'
+        
+        # Date header
+        msg['Date'] = datetime.utcnow().strftime('%a, %d %b %Y %H:%M:%S +0000')
+        
+        # Detectar Outlook y agregar headers específicos
+        if self._is_outlook_email(to_email):
+            logger.info(f"📧 [OUTLOOK] Detectado correo Outlook: {to_email}")
+            msg['X-MS-Exchange-Organization-SCL'] = '-1'  # Bypass spam filter
+            msg['X-MS-Exchange-Organization-AuthSource'] = self.smtp_host
+            msg['X-MS-Exchange-Organization-AuthAs'] = 'Internal'
+    
+    def _send_smtp_with_retry(self, msg: MIMEMultipart, to_email: str) -> Dict[str, Any]:
+        """Enviar email con reintentos y manejo de errores detallado"""
+        last_error = None
+        
+        for attempt in range(1, self.smtp_retry_attempts + 1):
+            try:
+                logger.info(f"📤 [SMTP] Intento {attempt}/{self.smtp_retry_attempts} enviando a {to_email}")
+                
+                # Crear conexión SMTP con timeout
+                with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=self.smtp_timeout) as server:
+                    # Habilitar debug para ver comunicación SMTP
+                    server.set_debuglevel(0)  # Cambiar a 1 para debug completo
+                    
+                    # STARTTLS para encriptación
+                    logger.info(f"🔐 [SMTP] Iniciando STARTTLS...")
+                    server.starttls()
+                    
+                    # Login
+                    logger.info(f"🔑 [SMTP] Autenticando como {self.smtp_user}...")
+                    server.login(self.smtp_user, self.smtp_password)
+                    
+                    # Enviar mensaje
+                    logger.info(f"📨 [SMTP] Enviando mensaje...")
+                    result = server.send_message(msg)
+                    
+                    logger.info(f"✅ [SMTP] Email enviado exitosamente a {to_email}")
+                    logger.info(f"📊 [SMTP] Resultado: {result}")
+                    
+                    return {
+                        "success": True,
+                        "message": "Código de verificación enviado correctamente",
+                        "email": to_email,
+                        "status_code": 200,
+                        "attempt": attempt
+                    }
+                    
+            except smtplib.SMTPAuthenticationError as e:
+                logger.error(f"❌ [SMTP] Error de autenticación: {e}")
+                last_error = f"Error de autenticación SMTP: {str(e)}"
+                break  # No reintentar en errores de autenticación
+                
+            except smtplib.SMTPRecipientsRefused as e:
+                logger.error(f"❌ [SMTP] Destinatario rechazado: {e}")
+                last_error = f"Destinatario rechazado: {str(e)}"
+                break  # No reintentar si el destinatario es rechazado
+                
+            except smtplib.SMTPSenderRefused as e:
+                logger.error(f"❌ [SMTP] Remitente rechazado: {e}")
+                last_error = f"Remitente rechazado: {str(e)}"
+                break
+                
+            except smtplib.SMTPDataError as e:
+                logger.error(f"❌ [SMTP] Error de datos: {e}")
+                last_error = f"Error de datos SMTP: {str(e)}"
+                if attempt < self.smtp_retry_attempts:
+                    logger.info(f"⏳ [SMTP] Reintentando en {self.smtp_retry_delay}s...")
+                    time.sleep(self.smtp_retry_delay)
+                    continue
+                    
+            except socket.timeout:
+                logger.error(f"❌ [SMTP] Timeout de conexión")
+                last_error = "Timeout de conexión SMTP"
+                if attempt < self.smtp_retry_attempts:
+                    logger.info(f"⏳ [SMTP] Reintentando en {self.smtp_retry_delay}s...")
+                    time.sleep(self.smtp_retry_delay)
+                    continue
+                    
+            except socket.gaierror as e:
+                logger.error(f"❌ [SMTP] Error de DNS/Red: {e}")
+                last_error = f"Error de conexión: {str(e)}"
+                break
+                
+            except Exception as e:
+                logger.error(f"❌ [SMTP] Error inesperado: {e}")
+                logger.exception(e)
+                last_error = f"Error inesperado: {str(e)}"
+                if attempt < self.smtp_retry_attempts:
+                    logger.info(f"⏳ [SMTP] Reintentando en {self.smtp_retry_delay}s...")
+                    time.sleep(self.smtp_retry_delay)
+                    continue
+        
+        # Si llegamos aquí, todos los intentos fallaron
+        return {
+            "success": False,
+            "message": last_error or "Error enviando email",
+            "email": to_email
+        }
     
     async def send_verification_email(
         self, 
@@ -165,28 +293,32 @@ class EmailService:
             if self.use_smtp:
                 # Enviar con SMTP
                 msg = MIMEMultipart('alternative')
-                msg['Subject'] = f"🔐 Código de Verificación: {verification_code} - Casta de Gallos"
-                msg['From'] = f"{self.from_name} <{self.from_email}>"
+                
+                # SUBJECT SIN EMOJIS para mejor compatibilidad con Outlook
+                msg['Subject'] = f"Codigo de Verificacion: {verification_code} - Casta de Gallos"
+                
+                # From con formato correcto
+                msg['From'] = formataddr((self.from_name, self.from_email))
                 msg['To'] = email
                 
-                part1 = MIMEText(f"Tu código de verificación es: {verification_code}. Válido por 15 minutos.", 'plain', 'utf-8')
+                # Agregar headers de autenticación
+                self._add_email_headers(msg, email)
+                
+                # Texto plano primero (fallback)
+                part1 = MIMEText(
+                    f"Tu codigo de verificacion es: {verification_code}. Valido por 15 minutos.",
+                    'plain',
+                    'utf-8'
+                )
+                
+                # HTML después
                 part2 = MIMEText(html_content, 'html', 'utf-8')
+                
                 msg.attach(part1)
                 msg.attach(part2)
                 
-                with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                    server.starttls()
-                    server.login(self.smtp_user, self.smtp_password)
-                    server.send_message(msg)
-                
-                logger.info(f"✅ [SMTP] Email enviado exitosamente a {email}")
-                
-                return {
-                    "success": True,
-                    "message": "Código de verificación enviado correctamente",
-                    "email": email,
-                    "status_code": 200
-                }
+                # Enviar con reintentos
+                return self._send_smtp_with_retry(msg, email)
             else:
                 # Enviar con SendGrid (fallback)
                 message = Mail(
@@ -299,27 +431,32 @@ class EmailService:
             if self.use_smtp:
                 # Enviar con SMTP
                 msg = MIMEMultipart('alternative')
-                msg['Subject'] = f"🔐 Código de Recuperación: {reset_code} - Casta de Gallos"
-                msg['From'] = f"{self.from_name} <{self.from_email}>"
+                
+                # SUBJECT SIN EMOJIS para mejor compatibilidad con Outlook
+                msg['Subject'] = f"Codigo de Recuperacion: {reset_code} - Casta de Gallos"
+                
+                # From con formato correcto
+                msg['From'] = formataddr((self.from_name, self.from_email))
                 msg['To'] = email
                 
-                part1 = MIMEText(f"Tu código de recuperación es: {reset_code}. Válido por 15 minutos.", 'plain', 'utf-8')
+                # Agregar headers de autenticación
+                self._add_email_headers(msg, email)
+                
+                # Texto plano primero (fallback)
+                part1 = MIMEText(
+                    f"Tu codigo de recuperacion es: {reset_code}. Valido por 15 minutos.",
+                    'plain',
+                    'utf-8'
+                )
+                
+                # HTML después
                 part2 = MIMEText(html_content, 'html', 'utf-8')
+                
                 msg.attach(part1)
                 msg.attach(part2)
                 
-                with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                    server.starttls()
-                    server.login(self.smtp_user, self.smtp_password)
-                    server.send_message(msg)
-                
-                logger.info(f"✅ [SMTP] Código de recuperación enviado a {email}")
-                
-                return {
-                    "success": True,
-                    "message": "Código de recuperación enviado",
-                    "email": email
-                }
+                # Enviar con reintentos
+                return self._send_smtp_with_retry(msg, email)
             else:
                 # Enviar con SendGrid (fallback)
                 message = Mail(

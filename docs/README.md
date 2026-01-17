@@ -1,98 +1,24 @@
-# 📚 Documentación - GalloApp Backend
+﻿# 📚 Documentación - GalloApp Backend
 
-Bienvenido a la documentación central del backend de GalloApp. Aquí encontrarás toda la información técnica sobre incidentes, APIs, deployments y mejores prácticas.
+Bienvenido a la doc técnica. Usa estos directorios para ubicar rápido cada tema.
 
----
+## Estructura
+- `api/`: Documentación de endpoints y curls.
+- `deployments/`: Guías de despliegue, variables y monitoreo.
+- `incidentes/`: Registro y post-mortems de incidentes.
+- `estados/`: Estados y seguimiento.
+- `fotos/`: Guías y diagnósticos de manejo de fotos (Cloudinary/ImageKit, Flutter, boxfit).
+- `verificacion_email/`: Flujo y guías de verificación de correo.
+- `migraciones/`: Planes y scripts de migración (pedigrí, storage, Cloudinary/ImageKit).
+- `planes_refactors/`: Planes de refactor, análisis y resúmenes para frontend.
+- `pagos_suscripciones/`: Configuración de Mercado Pago/webhooks y suscripciones.
+- `email_outlook/`: Entregabilidad de correo (docs + scripts `test_email_outlook.py`, `test_smtp_manual.py`, `verificar_dns.*`).
 
-## 📂 Estructura de Documentación
+## Enlaces rápidos
+- Último incidente: `incidentes/INCIDENTE_CORS_SQLALCHEMY_2025-11-13.md` (si existe).
+- Fotos: `fotos/` (problemas y ejemplos Flutter).
+- Migraciones: `migraciones/` (scripts y guías).
+- Pagos: `pagos_suscripciones/` (Mercado Pago, webhooks, suscripciones).
+- Email: `email_outlook/` (entregabilidad, DNS, scripts de prueba y verificación).
 
-### 🔥 [**incidentes/**](./incidentes/)
-Registro detallado de incidentes críticos y soluciones aplicadas:
-- **INCIDENTE_CORS_SQLALCHEMY_2025-11-13.md** - Error CORS y SQLAlchemy en Railway
-- Plantillas para futuros incidentes
-- Análisis post-mortem y lecciones aprendidas
-
-### 🚀 [**deployments/**](./deployments/)
-Guías y procedimientos de despliegue:
-- Configuración Railway
-- Variables de entorno
-- Procedimientos de deploy
-- Health checks y monitoreo
-
-### 📡 [**api/**](./api/)
-Documentación técnica de APIs:
-- Endpoints disponibles
-- Schemas y modelos
-- Ejemplos de uso
-- Guías de integración
-
----
-
-## 📋 Documentación Rápida
-
-### 🔐 Endpoints Principales
-- **Auth:** `/auth/login`, `/auth/register`, `/auth/refresh`
-- **Gallos:** `/api/v1/gallos/*`
-- **Perfiles:** `/profiles/*`
-- **Notificaciones:** `/api/v1/notifications/*`
-
-### 🛠️ Configuración Clave
-- **Database:** PostgreSQL (Railway)
-- **Storage:** Cloudinary
-- **Auth:** JWT Tokens
-- **Notifications:** Firebase FCM
-- **Deploy:** Railway PaaS
-
-### 🚨 Incidentes Recientes
-Ver [incidentes/INCIDENTE_CORS_SQLALCHEMY_2025-11-13.md](./incidentes/INCIDENTE_CORS_SQLALCHEMY_2025-11-13.md) para el último incidente crítico resuelto.
-
----
-
-## 📝 Convenciones de Documentación
-
-### 📅 Formato de Incidentes
-```
-# 🚨 INCIDENTE: [Título]
-## 📅 Fecha y Hora
-## 🎯 Origen del Error
-## 🔍 Análisis Técnico
-## 🛠️ Soluciones Aplicadas
-## ✅ Resultados
-## 🔮 Acciones Futuras
-```
-
-### 📝 Formato de API
-```
-# 📡 [Endpoint]
-## Descripción
-## Parámetros
-## Ejemplos
-## Errores Comunes
-```
-
----
-
-## 🔄 Mantenimiento
-
-### Actualización Semanal
-- Revisar logs de incidentes
-- Actualizar documentación de APIs
-- Verificar procedimientos de deploy
-
-### Actualización Mensual
-- Análisis de tendencias de errores
-- Actualización de arquitectura
-- Revisión de seguridad
-
----
-
-## 📞 Contacto
-
-- **Backend Team:** Documentación técnica
-- **DevOps:** Issues de deployment
-- **Frontend Team:** Integración de APIs
-
----
-
-*Última actualización: 2025-11-13*  
-*Versión: 1.0.0*
+*Última actualización automática de estructura.*
